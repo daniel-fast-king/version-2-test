@@ -1,0 +1,7 @@
+"use strict";
+V.welcome=p=>{const i=p.i||0,cl=k=>k<i?"bf":k>i?"af":"on";return `<div class="wel" id="wel"><button class="skip" data-a="wskip">${t("Skip")}</button><div class="wart">${SLIDES.map((s,k)=>`<img class="wi ${cl(k)}" data-k="${k}" src="${IMG["w"+(k+1)]}" alt="">`).join("")}</div><div class="wtx">${SLIDES.map((s,k)=>`<div class="wt ${cl(k)}" data-k="${k}"><span class="tag">${esc(s.tag)}</span><h1 class="disp">${esc(s.title)}</h1><p>${esc(s.body)}</p></div>`).join("")}</div><div class="wbars">${SLIDES.map((_,k)=>`<button data-a="wbar" data-v="${k}" class="${k<i?"past":k===i?"on":""}" aria-label="Slide ${k+1}"><i></i></button>`).join("")}</div><div class="px wbtnw"><button class="btn wbtn ${i===4?"last":""}" data-a="wnext"><span>${i===4?t("Get started"):t("Next")}</span>${I("arrowR",18,2.6)}</button></div></div>`};
+function wGo(n){const p=cur().params,w=$("#wel");if(!w)return;n=Math.max(0,Math.min(4,n));if(n===(p.i||0))return;p.i=n;
+  w.querySelectorAll(".wi,.wt").forEach(el=>{const k=+el.dataset.k;el.classList.toggle("on",k===n);el.classList.toggle("bf",k<n);el.classList.toggle("af",k>n)});
+  w.querySelectorAll(".wbars button").forEach((b,k)=>{b.classList.toggle("on",k===n);b.classList.toggle("past",k<n)});
+  const b=w.querySelector(".wbtn");b.classList.toggle("last",n===4);b.firstElementChild.textContent=n===4?t("Get started"):t("Next");
+  try{navigator.vibrate&&navigator.vibrate(8)}catch(_){}}

@@ -1,0 +1,2 @@
+"use strict";
+V.bookmarks=()=>`<div class="scr">${topBar("BOOKMARKS")}<div class="px st"><h1 class="disp" style="font-size:1.9rem">${t("Bookmarks")}</h1>${S.bookmarks.length?S.bookmarks.map((b,i)=>`<button class="item" data-a="openbm" data-v="${i}"><span class="ii" style="background:var(--p);color:var(--p-fg)">${I("bookmark",18)}</span><div class="f1"><b>${esc(b.title)}</b><small>${esc(b.spot)}</small></div><span class="mut">${I("chevR",16)}</span></button>`).join(""):`<p class="mut" style="margin-top:20px;font-size:.8rem">No bookmarks yet.</p>`}</div></div>`;

@@ -1,0 +1,8 @@
+"use strict";
+V.login=p=>`<div class="scr" style="padding-bottom:30px"><div class="lg-art"><img src="${IMG.login}" alt=""></div><div class="px st" style="margin-top:18px"><h1 class="disp" style="font-size:2rem;text-align:center;font-weight:600">${t("Welcome")} <b style="font-weight:800">back</b></h1><p class="mut" style="text-align:center;font-size:.75rem;margin:6px 0 20px">Sign in with your freshman account</p>
+<div class="phone"><span class="cc">+251</span><input id="ph" type="tel" inputmode="numeric" maxlength="13" placeholder="9 12 34 56 78" value="${esc(p.phone||"")}" autocomplete="tel"></div>
+<div class="field pwf" style="margin-top:12px"><input id="pw" type="${p.show?"text":"password"}" placeholder="${t("Password")}" value="${esc(p.pw||"")}"><button class="ic" style="width:40px;height:40px;color:var(--mut)" data-a="pwtoggle" aria-label="Show password">${I(p.show?"eyeOff":"eye",18)}</button></div>
+<div class="row" style="justify-content:space-between;margin:14px 2px 16px"><label class="chk"><input type="checkbox" id="rem" ${p.rem===false?"":"checked"}>${t("Remember me")}</label><button class="mut" style="font-size:.72rem;font-weight:700" data-a="tg" data-v="forgot">${t("Forgot password")}</button></div>
+${p.err?`<p class="err" style="margin-bottom:10px">${esc(p.err)}</p>`:""}
+<button class="btn btn-a" data-a="login">${p.busy?`<span class="spin" style="display:grid">${I("refresh",16)}</span>`:t("Login")}</button><button class="btn btn-p" style="margin-top:10px" data-a="tg" data-v="reg">${t("Register")}</button></div></div>`;
+function greet(){const h=new Date().getHours();return h<12?"morning":h<17?"afternoon":"evening"}
