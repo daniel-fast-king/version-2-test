@@ -13,15 +13,22 @@ permissions:
 
 jobs:
   build:
-    name: Build Android Application
+    name: Build Amu Fresh Guide Android APK
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Download the repository
+
+      # -----------------------------------------
+      # 1. DOWNLOAD PROJECT
+      # -----------------------------------------
+
       - name: Checkout project
         uses: actions/checkout@v4
 
-      # 2. Prepare build tools
+      # -----------------------------------------
+      # 2. INSTALL BUILD TOOLS
+      # -----------------------------------------
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -33,22 +40,31 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # 3. Check the important source files
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+
+      # -----------------------------------------
+      # 3. VERIFY PROJECT FILES
+      # -----------------------------------------
+
       - name: Check application files
         run: |
           test -f index.html || {
-            echo "ERROR: index.html is missing from repository root."
+            echo "ERROR: index.html missing!"
             exit 1
           }
 
           test -f logo.png || {
-            echo "ERROR: logo.png is missing from repository root."
+            echo "ERROR: logo.png missing!"
             exit 1
           }
 
-          echo "Application and logo found."
+          echo "Application files verified."
 
-      # 4. Copy the entire web application into www
+      # -----------------------------------------
+      # 4. PREPARE WEB APPLICATION
+      # -----------------------------------------
+
       - name: Prepare web application
         run: |
           mkdir -p www
@@ -66,9 +82,12 @@ jobs:
           test -f www/index.html
           test -f www/logo.png
 
-          echo "All application files and assets copied."
+          echo "All application files copied."
 
-      # 5. Install Capacitor 6
+      # -----------------------------------------
+      # 5. INSTALL CAPACITOR
+      # -----------------------------------------
+
       - name: Install Capacitor
         run: |
           npm init -y
@@ -80,17 +99,24 @@ jobs:
             @capacitor/app@6 \
             @capacitor/device@6
 
-      # 6. Create the native Android application
+      # -----------------------------------------
+      # 6. INITIALIZE ANDROID APPLICATION
+      # -----------------------------------------
+
       - name: Initialize Capacitor
         run: |
-          npx cap init "Amu Fresh Guide" \
+          npx cap init \
+            "Amu Fresh Guide" \
             com.kingquant.arbaminchguide \
             --web-dir www
 
       - name: Add Android platform
         run: npx cap add android
 
-      # 7. Configure older Android support
+      # -----------------------------------------
+      # 7. ANDROID COMPATIBILITY
+      # -----------------------------------------
+
       - name: Configure Android compatibility
         run: |
           python - <<'PY'
@@ -100,7 +126,9 @@ jobs:
           path = Path("android/variables.gradle")
 
           if not path.exists():
-              raise SystemExit("ERROR: Android variables.gradle not found.")
+              raise SystemExit(
+                  "ERROR: variables.gradle not found."
+              )
 
           content = path.read_text()
 
@@ -112,16 +140,18 @@ jobs:
 
           if count == 0:
               raise SystemExit(
-                  "ERROR: Could not find minSdkVersion in variables.gradle."
+                  "ERROR: Could not set minimum Android SDK."
               )
 
           path.write_text(content)
 
-          print("Minimum Android SDK set to API 22 (Android 5.1).")
-          print("The Capacitor 6 target SDK remains unchanged.")
+          print("Minimum Android version: Android 5.1 (API 22)")
           PY
 
-      # 8. Generate Android icons from logo.png
+      # -----------------------------------------
+      # 8. GENERATE ICONS FROM logo.png
+      # -----------------------------------------
+
       - name: Generate application icons
         run: |
           python -m pip install --quiet Pillow
@@ -130,26 +160,14 @@ jobs:
           from pathlib import Path
           from PIL import Image
 
-          logo_path = Path("www/logo.png")
-          if not logo_path.exists():
-              raise SystemExit("ERROR: www/logo.png not found.")
+          logo = Image.open("www/logo.png").convert("RGBA")
 
-          logo = Image.open(logo_path).convert("RGBA")
-
-          def contain(image, max_width, max_height):
-              image.thumbnail(
-                  (max_width, max_height),
-                  Image.Resampling.LANCZOS
-              )
-              return image
-
-          # Traditional launcher icons for older Android versions.
           densities = {
               "mdpi": 48,
               "hdpi": 72,
               "xhdpi": 96,
               "xxhdpi": 144,
-              "xxxhdpi": 192,
+              "xxxhdpi": 192
           }
 
           for density, size in densities.items():
@@ -158,87 +176,188 @@ jobs:
               )
               folder.mkdir(parents=True, exist_ok=True)
 
-              canvas = Image.new("RGBA", (size, size), "#ffffff")
-              icon = contain(logo.copy(), int(size * 0.82), int(size * 0.82))
+              icon = logo.copy()
+              icon.thumbnail(
+                  (int(size * 0.82), int(size * 0.82)),
+                  Image.Resampling.LANCZOS
+              )
+
+              canvas = Image.new(
+                  "RGBA",
+                  (size, size),
+                  "#ffffff"
+              )
 
               x = (size - icon.width) // 2
               y = (size - icon.height) // 2
 
               canvas.alpha_composite(icon, (x, y))
-              canvas.convert("RGB").save(folder / "ic_launcher.png")
-              canvas.save(folder / "ic_launcher_round.png")
 
-          # Adaptive icon foreground for Android 8 and newer.
-          drawable = Path("android/app/src/main/res/drawable-nodpi")
-          drawable.mkdir(parents=True, exist_ok=True)
+              canvas.convert("RGB").save(
+                  folder / "ic_launcher.png"
+              )
 
-          foreground = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-          mark = contain(logo.copy(), 280, 280)
+              canvas.save(
+                  folder / "ic_launcher_round.png"
+              )
 
-          x = (432 - mark.width) // 2
-          y = (432 - mark.height) // 2
+          # Adaptive icon foreground
+          folder = Path(
+              "android/app/src/main/res/drawable-nodpi"
+          )
+          folder.mkdir(parents=True, exist_ok=True)
 
-          foreground.alpha_composite(mark, (x, y))
-          foreground.save(drawable / "ic_launcher_foreground.png")
+          icon = logo.copy()
+          icon.thumbnail((280, 280), Image.Resampling.LANCZOS)
 
-          # Adaptive icon XML resources.
-          adaptive = Path(
+          foreground = Image.new(
+              "RGBA",
+              (432, 432),
+              (0, 0, 0, 0)
+          )
+
+          x = (432 - icon.width) // 2
+          y = (432 - icon.height) // 2
+
+          foreground.alpha_composite(icon, (x, y))
+
+          foreground.save(
+              folder / "ic_launcher_foreground.png"
+          )
+
+          # Adaptive icon definitions
+          folder = Path(
               "android/app/src/main/res/mipmap-anydpi-v26"
           )
-          adaptive.mkdir(parents=True, exist_ok=True)
+          folder.mkdir(parents=True, exist_ok=True)
 
-          icon_xml = '''<?xml version="1.0" encoding="utf-8"?>
+          xml = '''<?xml version="1.0" encoding="utf-8"?>
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
               <background android:drawable="@color/ic_launcher_background"/>
               <foreground android:drawable="@drawable/ic_launcher_foreground"/>
           </adaptive-icon>
           '''
 
-          (adaptive / "ic_launcher.xml").write_text(icon_xml)
-          (adaptive / "ic_launcher_round.xml").write_text(icon_xml)
+          (folder / "ic_launcher.xml").write_text(xml)
+          (folder / "ic_launcher_round.xml").write_text(xml)
 
-          values = Path("android/app/src/main/res/values")
+          values = Path(
+              "android/app/src/main/res/values"
+          )
           values.mkdir(parents=True, exist_ok=True)
 
-          colors = values / "ic_launcher_colors.xml"
-          colors.write_text('''<?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="ic_launcher_background">#FFFFFF</color>
-          </resources>
-          ''')
+          (values / "ic_launcher_colors.xml").write_text(
+              '''<?xml version="1.0" encoding="utf-8"?>
+              <resources>
+                  <color name="ic_launcher_background">#FFFFFF</color>
+              </resources>
+              '''
+          )
 
-          print("Launcher icons generated from logo.png.")
+          print("Application icons generated successfully.")
           PY
 
-      # 9. Synchronize all web files and native plugins
+      # -----------------------------------------
+      # 9. SYNCHRONIZE CAPACITOR
+      # -----------------------------------------
+
       - name: Synchronize Capacitor
         run: npx cap sync android
 
-      # 10. Build the APK
-      - name: Build debug APK
+      # -----------------------------------------
+      # 10. CONFIGURE MAVEN MIRROR
+      # -----------------------------------------
+
+      - name: Configure Maven Central mirror
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          mirror = (
+              'maven { url '
+              '"https://maven-central.storage-download.googleapis.com/maven2/" }'
+          )
+
+          files = list(Path("android").rglob("*.gradle"))
+
+          for path in files:
+              content = path.read_text()
+
+              if mirror in content:
+                  continue
+
+              content = re.sub(
+                  r'(?m)^(\s*)mavenCentral\(\)',
+                  lambda match:
+                      match.group(1) + mirror + "\n" +
+                      match.group(1) + "mavenCentral()",
+                  content
+              )
+
+              path.write_text(content)
+
+          print("Maven mirror configuration completed.")
+          PY
+
+      # -----------------------------------------
+      # 11. BUILD APK WITH RETRIES
+      # -----------------------------------------
+
+      - name: Build Android APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
 
-      # 11. Prepare the final APK
+          for attempt in 1 2 3; do
+            echo "Starting build attempt $attempt of 3"
+
+            if ./gradlew assembleDebug \
+              --no-daemon \
+              --max-workers=2 \
+              --stacktrace; then
+
+              echo "APK build succeeded."
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed. Waiting before retry..."
+              sleep 30
+            fi
+          done
+
+          echo "ERROR: All three build attempts failed."
+          exit 1
+        env:
+          GRADLE_OPTS: >-
+            -Dorg.gradle.internal.http.connectionTimeout=120000
+            -Dorg.gradle.internal.http.socketTimeout=120000
+
+      # -----------------------------------------
+      # 12. PREPARE FINAL APK
+      # -----------------------------------------
+
       - name: Prepare APK
         run: |
           mkdir -p output
 
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
 
-          test -f "$APK" || {
-            echo "ERROR: APK was not generated."
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK file was not generated."
             exit 1
-          }
+          fi
 
           cp "$APK" "output/Amu-fresh-guide.apk"
 
           echo "APK successfully created:"
           ls -lh output/Amu-fresh-guide.apk
 
-      # 12. Upload the APK for download
+      # -----------------------------------------
+      # 13. UPLOAD APK
+      # -----------------------------------------
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -246,3 +365,19 @@ jobs:
           path: output/Amu-fresh-guide.apk
           if-no-files-found: error
           retention-days: 30
+
+      # -----------------------------------------
+      # 14. BUILD SUMMARY
+      # -----------------------------------------
+
+      - name: Build summary
+        if: success()
+        run: |
+          echo "## Amu Fresh Guide APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Build completed successfully!" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- APK: Amu-fresh-guide.apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Minimum Android: 5.1 (API 22)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- App icon: logo.png" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Build: Debug" >> "$GITHUB_STEP_SUMMARY"
