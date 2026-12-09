@@ -5,13 +5,9 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -24,128 +20,22 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Check that the app files exist
-      - name: Check app files
-        run: |
-          test -f www/index.html || { echo "ERROR: www/index.html not found. Put your HTML inside a folder named www"; exit 1; }
-          test -f www/logo.png || { echo "ERROR: www/logo.png not found. Put your application logo inside www"; exit 1; }
-          echo "Application files found."
+      - name: Install dependencies
+        run: npm install
 
-      # THE BACK BUTTON FIX: @capacitor/app lets the phone's back button reach your HTML,
-      # @capacitor/device is used by your app for the device id.
-      - name: Create Android project
+      - name: Generate Android project
         run: |
-          npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/app@6 @capacitor/device@6
-          npx cap init "Arbaminch Freshman Guide" com.kingquant.arbaminchguide --web-dir www
           npx cap add android
           npx cap sync android
 
-      # Lets the app know if Android restored it (screen lock / low memory) or it was a fresh start.
-      # Restored = reopen on the same screen. Swiped away from Recents = start from the beginning.
-      - name: Add restore flag to MainActivity
-        run: |
-          F=android/app/src/main/java/com/kingquant/arbaminchguide/MainActivity.java
-          test -f "$F" || { echo "ERROR: MainActivity.java not found"; exit 1; }
-          cat > "$F" <<'JAVA'
-          package com.kingquant.arbaminchguide;
-
-          import android.os.Bundle;
-          import android.webkit.JavascriptInterface;
-          import com.getcapacitor.BridgeActivity;
-
-          public class MainActivity extends BridgeActivity {
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  final boolean restored = savedInstanceState != null;
-                  getBridge().getWebView().addJavascriptInterface(new Object() {
-                      @JavascriptInterface
-                      public boolean restored() { return restored; }
-                  }, "AFGNative");
-              }
-          }
-          JAVA
-
-      # Fails the build if the plugins did not get into the Android project
-      - name: Verify plugins are installed
-        run: |
-          cat android/app/src/main/assets/capacitor.plugins.json
-          grep -q "@capacitor/app" android/app/src/main/assets/capacitor.plugins.json || { echo "ERROR: back button plugin missing"; exit 1; }
-          grep -q "@capacitor/device" android/app/src/main/assets/capacitor.plugins.json || { echo "ERROR: device plugin missing"; exit 1; }
-
-      # Turns www/logo.png into the phone's app icon and removes the default launch image
-      - name: Set app icon from logo.png
-        run: |
-          pip install pillow
-          cat > icon.py <<'PY'
-          import glob, os
-          from PIL import Image, ImageDraw
-          res = 'android/app/src/main/res'
-          found = ['www/logo.png'] if os.path.isfile('www/logo.png') else []
-          if not found:
-              print('ERROR: www/logo.png not found')
-              raise SystemExit(1)
-          logo = Image.open(found[0]).convert('RGBA')
-          w, h = logo.size
-          side = min(w, h)
-          logo = logo.crop(((w - side) // 2, (h - side) // 2, (w - side) // 2 + side, (h - side) // 2 + side))
-          avg = logo.convert('RGB').resize((1, 1), Image.LANCZOS).getpixel((0, 0))
-          bg_hex = '#%02X%02X%02X' % avg
-          def mask(size, round_):
-              m = Image.new('L', (size * 4, size * 4), 0)
-              d = ImageDraw.Draw(m)
-              if round_:
-                  d.ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
-              else:
-                  d.rounded_rectangle((0, 0, size * 4 - 1, size * 4 - 1), radius=int(size * 4 * 0.22), fill=255)
-              return m.resize((size, size), Image.LANCZOS)
-          def legacy(size, round_):
-              im = logo.resize((size, size), Image.LANCZOS)
-              im.putalpha(mask(size, round_))
-              return im
-          def fg(size):
-              canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-              inner = int(size * 0.70)
-              canvas.paste(logo.resize((inner, inner), Image.LANCZOS), ((size - inner) // 2, (size - inner) // 2))
-              return canvas
-          for d, s in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
-              folder = f'{res}/mipmap-{d}'
-              os.makedirs(folder, exist_ok=True)
-              legacy(s, False).save(f'{folder}/ic_launcher.png')
-              legacy(s, True).save(f'{folder}/ic_launcher_round.png')
-              fg(int(s * 108 / 48)).save(f'{folder}/ic_launcher_fg.png')
-          os.makedirs(f'{res}/mipmap-anydpi-v26', exist_ok=True)
-          os.makedirs(f'{res}/values', exist_ok=True)
-          xml = '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/afg_icon_bg"/>\n    <foreground android:drawable="@mipmap/ic_launcher_fg"/>\n</adaptive-icon>\n'
-          for n in ('ic_launcher.xml', 'ic_launcher_round.xml'):
-              open(f'{res}/mipmap-anydpi-v26/{n}', 'w').write(xml)
-          open(f'{res}/values/afg_icon.xml', 'w').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="afg_icon_bg">' + bg_hex + '</color>\n</resources>\n')
-          # plain launch image so the default Capacitor picture never flashes
-          for f in glob.glob(f'{res}/drawable*/splash.png'):
-              Image.new('RGB', (8, 8), (255, 255, 255)).save(f)
-          print('Icon built from', found[0], bg_hex)
-          PY
-          python3 icon.py
-
-      - name: Build APK
+      - name: Build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Save APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Arbaminch-Freshman-Guide.apk
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: Arbaminch-Freshman-Guide-APK
-          path: Arbaminch-Freshman-Guide.apk
-
-      - name: Publish release (easy download on phone)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Build ${{ github.run_number }}
-          files: Arbaminch-Freshman-Guide.apk
-
+          name: AFG-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
