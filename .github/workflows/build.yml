@@ -11,6 +11,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Collect app files into www
+        run: |
+          mkdir -p www
+          # Copy app files from the repo root into www (files already in www are kept)
+          for f in ./* ; do
+            name=$(basename "$f")
+            case "$name" in
+              www|android|node_modules|.github|package.json|package-lock.json|capacitor.config.json|README*|*.md|*.sql|*.zip|*.yml) continue ;;
+            esac
+            cp -rn "$f" www/
+          done
+          if [ ! -f www/index.html ]; then
+            echo "ERROR: index.html not found in www or repo root."
+            ls -la . www
+            exit 1
+          fi
+          echo "www now contains:"
+          ls www
+
+      - name: Create package.json and Capacitor config
+        run: |
+          cat > package.json <<'JSON'
+          {
+            "name": "afg-app",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/android": "^6.1.2",
+              "@capacitor/cli": "^6.1.2",
+              "@capacitor/core": "^6.1.2"
+            }
+          }
+          JSON
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.afg.guide",
+            "appName": "AFG",
+            "webDir": "www",
+            "backgroundColor": "#06070B"
+          }
+          JSON
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
