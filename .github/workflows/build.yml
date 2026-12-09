@@ -1,5 +1,5 @@
 
-name: Build Arbaminch Freshman Guide APK
+name: Build Amu Fresh Guide APK
 
 on:
   workflow_dispatch:
@@ -13,13 +13,15 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build Android Application
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Download the repository
       - name: Checkout project
         uses: actions/checkout@v4
 
+      # 2. Prepare build tools
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -31,15 +33,22 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      # 3. Check the important source files
       - name: Check application files
         run: |
-          if [ ! -f index.html ]; then
-            echo "ERROR: index.html was not found in the repository root."
+          test -f index.html || {
+            echo "ERROR: index.html is missing from repository root."
             exit 1
-          fi
+          }
 
-          echo "Application entry point found."
+          test -f logo.png || {
+            echo "ERROR: logo.png is missing from repository root."
+            exit 1
+          }
 
+          echo "Application and logo found."
+
+      # 4. Copy the entire web application into www
       - name: Prepare web application
         run: |
           mkdir -p www
@@ -50,46 +59,190 @@ jobs:
             --exclude='node_modules/' \
             --exclude='android/' \
             --exclude='www/' \
+            --exclude='output/' \
             --exclude='.DS_Store' \
             ./ www/
 
           test -f www/index.html
+          test -f www/logo.png
 
-          echo "All application files copied into www."
+          echo "All application files and assets copied."
 
+      # 5. Install Capacitor 6
       - name: Install Capacitor
         run: |
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
 
-      - name: Configure Capacitor
+          npm install \
+            @capacitor/core@6 \
+            @capacitor/cli@6 \
+            @capacitor/android@6 \
+            @capacitor/app@6 \
+            @capacitor/device@6
+
+      # 6. Create the native Android application
+      - name: Initialize Capacitor
         run: |
-          npx cap init "Arbaminch Freshman Guide" \
+          npx cap init "Amu Fresh Guide" \
             com.kingquant.arbaminchguide \
             --web-dir www
 
-      - name: Create Android project
+      - name: Add Android platform
         run: npx cap add android
 
-      - name: Synchronize application
+      # 7. Configure older Android support
+      - name: Configure Android compatibility
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/variables.gradle")
+
+          if not path.exists():
+              raise SystemExit("ERROR: Android variables.gradle not found.")
+
+          content = path.read_text()
+
+          content, count = re.subn(
+              r'(?m)^(\s*minSdkVersion\s*=\s*)\d+',
+              r'\g<1>22',
+              content
+          )
+
+          if count == 0:
+              raise SystemExit(
+                  "ERROR: Could not find minSdkVersion in variables.gradle."
+              )
+
+          path.write_text(content)
+
+          print("Minimum Android SDK set to API 22 (Android 5.1).")
+          print("The Capacitor 6 target SDK remains unchanged.")
+          PY
+
+      # 8. Generate Android icons from logo.png
+      - name: Generate application icons
+        run: |
+          python -m pip install --quiet Pillow
+
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+
+          logo_path = Path("www/logo.png")
+          if not logo_path.exists():
+              raise SystemExit("ERROR: www/logo.png not found.")
+
+          logo = Image.open(logo_path).convert("RGBA")
+
+          def contain(image, max_width, max_height):
+              image.thumbnail(
+                  (max_width, max_height),
+                  Image.Resampling.LANCZOS
+              )
+              return image
+
+          # Traditional launcher icons for older Android versions.
+          densities = {
+              "mdpi": 48,
+              "hdpi": 72,
+              "xhdpi": 96,
+              "xxhdpi": 144,
+              "xxxhdpi": 192,
+          }
+
+          for density, size in densities.items():
+              folder = Path(
+                  f"android/app/src/main/res/mipmap-{density}"
+              )
+              folder.mkdir(parents=True, exist_ok=True)
+
+              canvas = Image.new("RGBA", (size, size), "#ffffff")
+              icon = contain(logo.copy(), int(size * 0.82), int(size * 0.82))
+
+              x = (size - icon.width) // 2
+              y = (size - icon.height) // 2
+
+              canvas.alpha_composite(icon, (x, y))
+              canvas.convert("RGB").save(folder / "ic_launcher.png")
+              canvas.save(folder / "ic_launcher_round.png")
+
+          # Adaptive icon foreground for Android 8 and newer.
+          drawable = Path("android/app/src/main/res/drawable-nodpi")
+          drawable.mkdir(parents=True, exist_ok=True)
+
+          foreground = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+          mark = contain(logo.copy(), 280, 280)
+
+          x = (432 - mark.width) // 2
+          y = (432 - mark.height) // 2
+
+          foreground.alpha_composite(mark, (x, y))
+          foreground.save(drawable / "ic_launcher_foreground.png")
+
+          # Adaptive icon XML resources.
+          adaptive = Path(
+              "android/app/src/main/res/mipmap-anydpi-v26"
+          )
+          adaptive.mkdir(parents=True, exist_ok=True)
+
+          icon_xml = '''<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+          </adaptive-icon>
+          '''
+
+          (adaptive / "ic_launcher.xml").write_text(icon_xml)
+          (adaptive / "ic_launcher_round.xml").write_text(icon_xml)
+
+          values = Path("android/app/src/main/res/values")
+          values.mkdir(parents=True, exist_ok=True)
+
+          colors = values / "ic_launcher_colors.xml"
+          colors.write_text('''<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#FFFFFF</color>
+          </resources>
+          ''')
+
+          print("Launcher icons generated from logo.png.")
+          PY
+
+      # 9. Synchronize all web files and native plugins
+      - name: Synchronize Capacitor
         run: npx cap sync android
 
-      - name: Build APK
+      # 10. Build the APK
+      - name: Build debug APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
-      - name: Copy APK
+      # 11. Prepare the final APK
+      - name: Prepare APK
         run: |
           mkdir -p output
-          cp android/app/build/outputs/apk/debug/app-debug.apk \
-            output/Arbaminch-Freshman-Guide.apk
 
-      - name: Upload APK
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          test -f "$APK" || {
+            echo "ERROR: APK was not generated."
+            exit 1
+          }
+
+          cp "$APK" "output/Amu-fresh-guide.apk"
+
+          echo "APK successfully created:"
+          ls -lh output/Amu-fresh-guide.apk
+
+      # 12. Upload the APK for download
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Arbaminch-Freshman-Guide-APK
-          path: output/Arbaminch-Freshman-Guide.apk
+          name: Amu-fresh-guide
+          path: output/Amu-fresh-guide.apk
           if-no-files-found: error
           retention-days: 30
