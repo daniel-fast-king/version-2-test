@@ -1,0 +1,95 @@
+
+name: Build Arbaminch Freshman Guide APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Check application files
+        run: |
+          if [ ! -f index.html ]; then
+            echo "ERROR: index.html was not found in the repository root."
+            exit 1
+          fi
+
+          echo "Application entry point found."
+
+      - name: Prepare web application
+        run: |
+          mkdir -p www
+
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='node_modules/' \
+            --exclude='android/' \
+            --exclude='www/' \
+            --exclude='.DS_Store' \
+            ./ www/
+
+          test -f www/index.html
+
+          echo "All application files copied into www."
+
+      - name: Install Capacitor
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+
+      - name: Configure Capacitor
+        run: |
+          npx cap init "Arbaminch Freshman Guide" \
+            com.kingquant.arbaminchguide \
+            --web-dir www
+
+      - name: Create Android project
+        run: npx cap add android
+
+      - name: Synchronize application
+        run: npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Copy APK
+        run: |
+          mkdir -p output
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+            output/Arbaminch-Freshman-Guide.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arbaminch-Freshman-Guide-APK
+          path: output/Arbaminch-Freshman-Guide.apk
+          if-no-files-found: error
+          retention-days: 30
